@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon Motion Capture Pro</title>
+    
+    <!-- === LIBRERÍAS EXTERNAS (Versión Estable y Compatible) === -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/holistic/holistic.js" crossorigin="anonymous"></script>
+    
+    <!-- Framework de Estilos -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <style>
+        /* === FUENTES TIPOGRÁFICAS === */
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@500;700&display=swap');
+        
+        body {
+            font-family: 'Rajdhani', sans-serif;
+            background-color: #06020f;
+            color: #f3f4f6;
+            overflow: hidden;
+            touch-action: none;
+            user-select: none;
+        }
+        .cyber-font { font-family: 'Orbitron', sans-serif; }
+        
+        #game-container { position: relative; width: 100vw; height: 100vh; }
+
+        /* === TRANSICIONES Y EFECTOS === */
+        .fade-out { opacity: 0; pointer-events: none; transition: opacity 0.5s ease; }
+        .fade-in { opacity: 1; pointer-events: auto; transition: opacity 0.5s ease; }
+
+        @keyframes glow {
+            from { text-shadow: 0 0 5px #a855f7, 0 0 10px #a855f7; }
+            to { text-shadow: 0 0 10px #c084fc, 0 0 20px #c084fc; }
+        }
+        .signature {
+            font-family: 'Brush Script MT', cursive, sans-serif;
+            text-shadow: 0 0 5px rgba(168, 85, 247, 0.8);
+            animation: glow 2s ease-in-out infinite alternate;
+        }
+
+        /* Indicador de Grabación (Parpadeo) */
+        @keyframes blinkRec {
+            0% { opacity: 1; }
+            50% { opacity: 0.3; }
+            100% { opacity: 1; }
+        }
+        .animate-record {
+            animation: blinkRec 1s infinite;
+        }
+
+        /* Scrollbar delgada para el menú vertical */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: rgba(168, 85, 247, 0.4);
+            border-radius: 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        
+        <!-- ========================================== -->
+        <!--         1. PANTALLA DE BIENVENIDA          -->
+        <!-- ========================================== -->
+        <div id="welcome-screen" class="absolute inset-0 z-[70] flex flex-col items-center justify-center bg-[#06020f]/95 backdrop-blur-md transition-opacity duration-500">
+            <h2 class="text-xl md:text-3xl font-bold text-slate-300 tracking-widest text-center px-4 mb-2 cyber-font uppercase">Captura de Movimiento</h2>
+            <h1 class="text-5xl md:text-7xl lg:text-8xl font-black text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-cyan-500 cyber-font mb-6 lg:mb-10 text-center px-4" style="filter: drop-shadow(0 0 15px rgba(6,182,212,0.6));">NEON MOCAP</h1>
+            
+            <p class="text-lg md:text-xl text-slate-300 mb-8 max-w-2xl text-center px-4">Graba tus movimientos sin límites de tiempo, reprodúcelos en velocidad real y descárgalos en tu PC.</p>
+            
+            <button id="btn-start" class="px-8 py-4 text-xl md:text-2xl rounded-full cyber-font font-bold text-white bg-cyan-600 hover:bg-cyan-500 shadow-[0_0_20px_rgba(6,182,212,0.6)] transition-all transform hover:scale-105 border-2 border-cyan-300">
+                INICIAR CÁMARA
+            </button>
+        </div>
+
+
+        <!-- ========================================== -->
+        <!--           2. PANTALLA DE CARGA             -->
+        <!-- ========================================== -->
+        <div id="loading-screen" class="absolute inset-0 z-[60] flex flex-col items-center justify-center bg-[#06020f] fade-out">
+            <div class="animate-spin rounded-full h-16 w-16 border-t-4 border-b-4 border-cyan-500 mb-6"></div>
+            <h3 class="text-xl md:text-2xl font-bold text-white cyber-font tracking-widest text-center px-4">INICIALIZANDO IA</h3>
+            <p class="text-slate-400 mt-2 text-sm md:text-base text-center px-4">Detectando cámara y preparando esqueleto de captura...</p>
+        </div>
+
+
+        <!-- ========================================== -->
+        <!--        3. MENÚ DE CONTROLES LATERAL        -->
+        <!-- ========================================== -->
+        <!-- Panel vertical super compacto e intuitivo en el lado izquierdo -->
+        <div id="mocap-controls" class="custom-scrollbar absolute top-4 left-4 z-50 flex flex-col gap-2 p-2 bg-slate-900/90 backdrop-blur-md rounded-xl border border-slate-700 shadow-2xl items-stretch w-28 md:w-32 text-center max-h-[90vh] overflow-y-auto fade-out">
+            
+            <!-- Indicador de Grabación Activa -->
+            <div id="rec-indicator" class="hidden flex items-center gap-1.5 justify-center w-full mb-1">
+                <div class="w-2.5 h-2.5 bg-red-500 rounded-full animate-record shadow-[0_0_10px_red]"></div>
+                <span class="text-red-400 font-bold tracking-widest text-xs md:text-sm">REC</span>
+            </div>
+
+            <!-- Botón Grabar / Detener -->
+            <button id="btn-record" class="w-full px-2 py-2 text-xs md:text-sm rounded-lg cyber-font font-bold text-white bg-rose-600 hover:bg-rose-500 transition-all shadow-[0_0_10px_rgba(225,29,72,0.4)] whitespace-nowrap">
+                🔴 GRABAR
+            </button>
+
+            <!-- Botón Jugar / Reproducir -->
+            <button id="btn-play" class="w-full px-2 py-2 text-xs md:text-sm rounded-lg cyber-font font-bold text-white bg-emerald-600 hover:bg-emerald-500 transition-all shadow-[0_0_10px_rgba(16,185,129,0.4)] opacity-50 pointer-events-none whitespace-nowrap">
+                ▶ JUGAR
+            </button>
+
+            <!-- Separador estético para descargas -->
+            <div id="export-separator" class="hidden border-t border-slate-800 my-1 w-full"></div>
+
+            <!-- Botón Exportar Video -->
+            <button id="btn-export-video" class="hidden w-full px-2 py-2 text-xs md:text-sm rounded-lg cyber-font font-bold text-white bg-cyan-600 hover:bg-cyan-500 transition-all shadow-[0_0_10px_rgba(6,182,212,0.4)] whitespace-nowrap">
+                💾 VIDEO
+            </button>
+
+            <!-- Botón Exportar datos JSON -->
+            <button id="btn-export-json" class="hidden w-full px-2 py-2 text-xs md:text-sm rounded-lg cyber-font font-bold text-white bg-purple-600 hover:bg-purple-500 transition-all shadow-[0_0_10px_rgba(168,85,247,0.4)] whitespace-nowrap">
+                📤 DATOS
+            </button>
+
+            <!-- Contador Dinámico de Frames -->
+            <div class="text-slate-400 font-mono text-[10px] md:text-xs border-t border-slate-800 pt-2 w-full text-center mt-1">
+                Frames:<br><span id="frame-counter" class="text-white font-bold text-sm md:text-base">0</span>
+            </div>
+        </div>
+
+
+        <!-- ========================================== -->
+        <!--         4. ELEMENTOS MULTIMEDIA            -->
+        <!-- ========================================== -->
+        <video id="input_video" class="hidden" playsinline></video>
+        <canvas id="output_canvas" class="absolute inset-0 w-full h-full z-10"></canvas>
+
+
+        <!-- ========================================== -->
+        <!--         5. MARCA DE FIRMA CREATIVA         -->
+        <!-- ========================================== -->
+        <div class="fixed bottom-3 right-3 md:bottom-6 md:right-8 opacity-65 hover:opacity-100 transition-opacity duration-500 z-[80] print:hidden pointer-events-none select-none">
+            <div class="flex flex-col items-end">
+                <span class="text-[0.6rem] md:text-[0.7rem] text-gray-400 uppercase tracking-widest font-sans mb-[-4px]">Creada por</span>
+                <span class="text-2xl md:text-3xl text-gray-200 signature" style="font-family: 'Brush Script MT', 'Lucida Handwriting', 'Great Vibes', cursive;">Nasslo Muñoz</span>
+                <span class="text-[0.55rem] md:text-[0.65rem] text-gray-400 font-sans tracking-widest uppercase mt-1">Ingeniero Informático</span>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ========================================== -->
+    <!--            LÓGICA JAVASCRIPT               -->
+    <!-- ========================================== -->
+    <script>
+        /**
+         * INDEX DE ARQUITECTURA DE SOFTWARE:
+         * 0. DECLARACIONES DE ELEMENTOS DEL DOM (Sincronización del canvas)
+         * 1. CONFIGURACIÓN Y CONSTANTES DEL ESQUELETO
+         * 2. VARIABLES GLOBALES Y CONTROL DE ESTADO
+         * 3. INICIALIZACIÓN DE CÁMARA E IA (MEDIAPIPE HOLISTIC)
+         * 4. RENDERIZADO Y ESTILOS NEÓN (CANVAS)
+         * 5. CAPTURA Y PROCESAMIENTO (LOOP EN VIVO)
+         * 6. REPRODUCCIÓN (PLAYBACK CON TIMESTAMPS EXACTOS)
+         * 7. SISTEMA DE EXPORTACIÓN (VIDEO .WEBM & DATA .JSON)
+         * 8. GESTIÓN DE EVENTOS DE INTERFAZ (DOM)
+         */
+
+        // --- 0. DECLARACIONES DE ELEMENTOS DEL DOM ---
+        const videoElement = document.getElementById('input_video');
+        const canvasElement = document.getElementById('output_canvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        
+        const welcomeScreen = document.getElementById('welcome-screen');
+        const loadingScreen = document.getElementById('loading-screen');
+        const mocapControls = document.getElementById('mocap-controls');
+        
+        const btnRecord = document.getElementById('btn-record');
+        const btnPlay = document.getElementById('btn-play');
+        const btnExportVideo = document.getElementById('btn-export-video');
+        const btnExportJson = document.getElementById('btn-export-json');
+        const exportSeparator = document.getElementById('export-separator');
+        const recIndicator = document.getElementById('rec-indicator');
+        const frameCounter = document.getElementById('frame-counter');
+
+        // --- 1. CONFIGURACIÓN Y CONSTANTES DEL ESQUELETO ---
+        const bodyTargets = [
+            { id: 'head', color: '#fef08a', point: 0 },
+            { id: 'shoulder_l', color: '#f59e0b', point: 12 },
+            { id: 'shoulder_r', color: '#f59e0b', point: 11 },
+            { id: 'elbow_l', color: '#06b6d4', point: 14 },
+            { id: 'elbow_r', color: '#06b6d4', point: 13 },
+            { id: 'hand_l', color: '#ec4899', point: 16 },
+            { id: 'hand_r', color: '#ec4899', point: 15 },
+            { id: 'hip_l', color: '#f43f5e', point: 24 },
+            { id: 'hip_r', color: '#f43f5e', point: 23 },
+            { id: 'knee_l', color: '#8b5cf6', point: 26 },
+            { id: 'knee_r', color: '#8b5cf6', point: 25 },
+            { id: 'foot_l', color: '#10b981', point: 32 },
+            { id: 'foot_r', color: '#10b981', point: 31 }
+        ];
+
+        const poseConnections = [
+            [11, 12], [11, 13], [13, 15], [12, 14], [14, 16], // Torso superior y brazos
+            [11, 23], [12, 24], [23, 24],                     // Torso
+            [23, 25], [25, 27], [27, 31],                     // Pierna derecha (anatómica)
+            [24, 26], [26, 28], [28, 32]                      // Pierna izquierda (anatómica)
+        ];
+
+
+        // --- 2. VARIABLES GLOBALES Y CONTROL DE ESTADO ---
+        let isAppActive = false;
+        let holisticModel = null;
+        let camera = null;
+
+        let appState = 'LIVE'; // LIVE, RECORDING, PLAYBACK
+        let recordedFrames = []; 
+        let recordingStartTime = 0;
+        
+        let playbackStartTime = 0;
+        let playbackAnimationId = null;
+        let playIndex = 0;
+
+        // Variables de Grabador de Video
+        let mediaRecorder = null;
+        let recordedChunks = [];
+        let isRecordingVideo = false;
+
+
+        // --- 3. INICIALIZACIÓN DE CÁMARA E IA (MEDIAPIPE HOLISTIC) ---
+        async function startGame() {
+            welcomeScreen.classList.add('fade-out');
+            loadingScreen.classList.remove('fade-out');
+
+            if (!holisticModel) {
+                holisticModel = new Holistic({locateFile: (file) => {
+                    return `https://cdn.jsdelivr.net/npm/@mediapipe/holistic/${file}`;
+                }});
+                
+                holisticModel.setOptions({
+                    modelComplexity: 1, 
+                    smoothLandmarks: true,
+                    enableSegmentation: false,
+                    smoothSegmentation: false,
+                    refineFaceLandmarks: false,
+                    minDetectionConfidence: 0.5,
+                    minTrackingConfidence: 0.5
+                });
+                
+                holisticModel.onResults(onResults);
+
+                camera = new Camera(videoElement, {
+                    onFrame: async () => {
+                        if (isAppActive && appState !== 'PLAYBACK') {
+                            await holisticModel.send({ image: videoElement });
+                        }
+                    },
+                    width: 640,
+                    height: 480
+                });
+
+                try {
+                    await camera.start();
+                } catch (e) {
+                    console.error("Fallo abriendo la cámara:", e);
+                    loadingScreen.innerHTML = `
+                        <div class="text-rose-500 text-5xl mb-4">⚠️</div>
+                        <h3 class="text-xl font-bold text-white cyber-font">ERROR DE CÁMARA</h3>
+                        <p class="text-slate-400 mt-2 max-w-sm text-center">Debes dar permiso a la cámara para iniciar el rastreo.</p>
+                        <button onclick="location.reload()" class="mt-6 px-4 py-2 bg-slate-800 text-white rounded">Reintentar</button>`;
+                    return;
+                }
+            }
+
+            loadingScreen.classList.add('fade-out');
+            mocapControls.classList.remove('fade-out');
+            isAppActive = true;
+        }
+
+
+        // --- 4. RENDERIZADO Y ESTILOS NEÓN (CANVAS) ---
+        function drawSkeleton(landmarks, imageBackground = null) {
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            
+            // Fondo
+            if (imageBackground) {
+                canvasCtx.globalCompositeOperation = 'destination-over';
+                canvasCtx.translate(canvasElement.width, 0);
+                canvasCtx.scale(-1, 1);
+                canvasCtx.drawImage(imageBackground, 0, 0, canvasElement.width, canvasElement.height);
+                canvasCtx.setTransform(1, 0, 0, 1, 0, 0); 
+                canvasCtx.globalCompositeOperation = 'source-over';
+                
+                canvasCtx.fillStyle = 'rgba(6, 2, 15, 0.65)'; 
+                canvasCtx.fillRect(0, 0, canvasElement.width, canvasElement.height);
+            } else {
+                canvasCtx.fillStyle = '#06020f'; 
+                canvasCtx.fillRect(0, 0, canvasElement.width, canvasElement.height);
+                
+                canvasCtx.strokeStyle = 'rgba(6, 182, 212, 0.05)';
+                canvasCtx.lineWidth = 1;
+                for(let i=0; i<canvasElement.width; i+=50) {
+                    canvasCtx.beginPath(); canvasCtx.moveTo(i, 0); canvasCtx.lineTo(i, canvasElement.height); canvasCtx.stroke();
+                }
+                for(let i=0; i<canvasElement.height; i+=50) {
+                    canvasCtx.beginPath(); canvasCtx.moveTo(0, i); canvasCtx.lineTo(canvasElement.width, i); canvasCtx.stroke();
+                }
+            }
+
+            // Dibujar Esqueleto
+            if (landmarks) {
+                // Dibujar Líneas
+                canvasCtx.strokeStyle = 'rgba(6, 182, 212, 0.8)';
+                canvasCtx.lineWidth = Math.max(5, canvasElement.width * 0.007);
+                canvasCtx.lineCap = 'round';
+                canvasCtx.lineJoin = 'round';
+                canvasCtx.beginPath();
+
+                poseConnections.forEach(conn => {
+                    const p1 = landmarks[conn[0]];
+                    const p2 = landmarks[conn[1]];
+                    if (p1 && p2 && p1.visibility > 0.4 && p2.visibility > 0.4) {
+                        canvasCtx.moveTo((1 - p1.x) * canvasElement.width, p1.y * canvasElement.height);
+                        canvasCtx.lineTo((1 - p2.x) * canvasElement.width, p2.y * canvasElement.height);
+                    }
+                });
+                canvasCtx.stroke();
+
+                // Dibujar Puntos (Nodos)
+                bodyTargets.forEach(target => {
+                    const lm = landmarks[target.point];
+                    if (lm && lm.visibility > 0.4) {
+                        const px = (1 - lm.x) * canvasElement.width;
+                        const py = lm.y * canvasElement.height;
+
+                        canvasCtx.beginPath();
+                        canvasCtx.arc(px, py, target.point === 0 ? 25 : 12, 0, 2 * Math.PI); 
+                        canvasCtx.fillStyle = target.color;
+                        canvasCtx.fill();
+                        
+                        canvasCtx.lineWidth = 2;
+                        canvasCtx.strokeStyle = 'white';
+                        canvasCtx.shadowBlur = 15;
+                        canvasCtx.shadowColor = target.color;
+                        canvasCtx.stroke();
+                        canvasCtx.shadowBlur = 0; 
+                    }
+                });
+            }
+            canvasCtx.restore();
+        }
+
+
+        // --- 5. CAPTURA Y PROCESAMIENTO (LOOP EN VIVO) ---
+        function onResults(results) {
+            if (!isAppActive) return;
+            if (appState === 'PLAYBACK') return;
+
+            try {
+                // Dibujar en vivo
+                drawSkeleton(results.poseLandmarks, results.image);
+
+                // Grabación estable e infinita (Clonado ultra ligero)
+                if (appState === 'RECORDING') {
+                    if (results.poseLandmarks) {
+                        if (recordedFrames.length === 0) {
+                            recordingStartTime = performance.now();
+                        }
+                        const currentTimestamp = performance.now() - recordingStartTime;
+
+                        // Clona únicamente las coordenadas simples y confianzas para evitar saturar memoria
+                        const frameData = results.poseLandmarks.map(lm => ({
+                            x: lm.x, 
+                            y: lm.y, 
+                            visibility: lm.visibility
+                        }));
+
+                        recordedFrames.push({
+                            time: currentTimestamp,
+                            landmarks: frameData
+                        });
+                        frameCounter.innerText = recordedFrames.length;
+                    }
+                }
+            } catch (error) {
+                console.warn("Frame fallido, omitiendo para evitar cuelgues:", error);
+            }
+        }
+
+
+        // --- 6. REPRODUCCIÓN (PLAYBACK CON TIMESTAMPS EXACTOS) ---
+        function playbackLoop() {
+            if (appState !== 'PLAYBACK') return;
+
+            let elapsedRealTime = performance.now() - playbackStartTime;
+            const lastFrameTime = recordedFrames[recordedFrames.length - 1].time;
+
+            // Bucle continuo: Reinicia al completarse la duración
+            if (elapsedRealTime > lastFrameTime) {
+                playbackStartTime = performance.now();
+                elapsedRealTime = 0;
+                playIndex = 0;
+                
+                if (isRecordingVideo) {
+                    stopVideoRecording();
+                }
+            }
+
+            // Busca el frame matemático exacto que corresponde al milisegundo transcurrido
+            while (playIndex < recordedFrames.length - 1 && recordedFrames[playIndex + 1].time < elapsedRealTime) {
+                playIndex++;
+            }
+
+            if (recordedFrames[playIndex]) {
+                drawSkeleton(recordedFrames[playIndex].landmarks, null);
+                frameCounter.innerText = `${playIndex + 1} / ${recordedFrames.length}`;
+            }
+
+            playbackAnimationId = requestAnimationFrame(playbackLoop);
+        }
+
+        function togglePlay() {
+            if (appState === 'LIVE' && recordedFrames.length > 0) {
+                appState = 'PLAYBACK';
+                playIndex = 0;
+                playbackStartTime = performance.now();
+                
+                btnPlay.innerHTML = '⏹ DETENER';
+                btnPlay.classList.replace('bg-emerald-600', 'bg-amber-500');
+                btnPlay.classList.replace('shadow-[0_0_10px_rgba(16,185,129,0.4)]', 'shadow-[0_0_10px_rgba(245,158,11,0.4)]');
+                btnRecord.classList.add('opacity-50', 'pointer-events-none');
+
+                playbackLoop();
+
+            } else if (appState === 'PLAYBACK') {
+                appState = 'LIVE';
+                cancelAnimationFrame(playbackAnimationId);
+                
+                if (isRecordingVideo) {
+                    stopVideoRecording();
+                }
+
+                btnPlay.innerHTML = '▶ JUGAR';
+                btnPlay.classList.replace('bg-amber-500', 'bg-emerald-600');
+                btnPlay.classList.replace('shadow-[0_0_10px_rgba(245,158,11,0.4)]', 'shadow-[0_0_10px_rgba(16,185,129,0.4)]');
+                btnRecord.classList.remove('opacity-50', 'pointer-events-none');
+                frameCounter.innerText = recordedFrames.length;
+            }
+        }
+
+
+        // --- 7. SISTEMA DE EXPORTACIÓN (VIDEO .WEBM & DATA .JSON) ---
+        
+        // Exportación de datos matemáticos a JSON
+        function exportMoCapJSON() {
+            if (recordedFrames.length === 0) return;
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(recordedFrames, null, 2));
+            const downloadAnchor = document.createElement('a');
+            downloadAnchor.setAttribute("href", dataStr);
+            downloadAnchor.setAttribute("download", "mocap_neon_data.json");
+            document.body.appendChild(downloadAnchor);
+            downloadAnchor.click();
+            downloadAnchor.remove();
+        }
+
+        // Grabador nativo del Canvas a un archivo .webm
+        function startVideoRecording() {
+            recordedChunks = [];
+            const stream = canvasElement.captureStream(30); // 30 FPS constantes
+            
+            let options = { mimeType: 'video/webm;codecs=vp9' };
+            if (!MediaRecorder.isTypeSupported(options.mimeType)) {
+                options = { mimeType: 'video/webm' };
+            }
+
+            mediaRecorder = new MediaRecorder(stream, options);
+            mediaRecorder.ondataavailable = (e) => {
+                if (e.data.size > 0) {
+                    recordedChunks.push(e.data);
+                }
+            };
+
+            mediaRecorder.onstop = () => {
+                const blob = new Blob(recordedChunks, { type: 'video/webm' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'neon_mocap_video.webm';
+                a.click();
+                URL.revokeObjectURL(url);
+            };
+
+            mediaRecorder.start();
+        }
+
+        function stopVideoRecording() {
+            isRecordingVideo = false;
+            btnExportVideo.innerHTML = '💾 VIDEO';
+            btnExportVideo.classList.replace('bg-red-500', 'bg-cyan-600');
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+                mediaRecorder.stop();
+            }
+        }
+
+        function toggleVideoRecord() {
+            if (!isRecordingVideo) {
+                isRecordingVideo = true;
+                btnExportVideo.innerHTML = '⏹ STOP';
+                btnExportVideo.classList.replace('bg-cyan-600', 'bg-red-500');
+                
+                if (appState !== 'PLAYBACK') {
+                    togglePlay();
+                }
+                
+                startVideoRecording();
+            } else {
+                stopVideoRecording();
+            }
+        }
+
+
+        // --- 8. GESTIÓN DE EVENTOS DE INTERFAZ (DOM) ---
+        function toggleRecord() {
+            if (appState === 'LIVE') {
+                appState = 'RECORDING';
+                recordedFrames = []; 
+                frameCounter.innerText = "0";
+                
+                btnRecord.innerHTML = '⏹ DETENER';
+                btnRecord.classList.replace('bg-rose-600', 'bg-slate-600');
+                btnRecord.classList.replace('shadow-[0_0_10px_rgba(225,29,72,0.4)]', 'shadow-none');
+                recIndicator.classList.remove('hidden');
+                btnPlay.classList.add('opacity-50', 'pointer-events-none');
+                
+                btnExportJson.classList.add('hidden');
+                btnExportVideo.classList.add('hidden');
+                exportSeparator.classList.add('hidden');
+                
+            } else if (appState === 'RECORDING') {
+                appState = 'LIVE';
+                
+                btnRecord.innerHTML = '🔴 GRABAR';
+                btnRecord.classList.replace('bg-slate-600', 'bg-rose-600');
+                btnRecord.classList.replace('shadow-none', 'shadow-[0_0_10px_rgba(225,29,72,0.4)]');
+                recIndicator.classList.add('hidden');
+                
+                if (recordedFrames.length > 0) {
+                    btnPlay.classList.remove('opacity-50', 'pointer-events-none');
+                    btnExportJson.classList.remove('hidden');
+                    btnExportVideo.classList.remove('hidden');
+                    exportSeparator.classList.remove('hidden');
+                }
+            }
+        }
+
+        function resizeCanvas() {
+            canvasElement.width = window.innerWidth;
+            canvasElement.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // Vinculación de eventos a botones
+        document.getElementById('btn-start').addEventListener('click', startGame);
+        btnRecord.addEventListener('click', toggleRecord);
+        btnPlay.addEventListener('click', togglePlay);
+        btnExportJson.addEventListener('click', exportMoCapJSON);
+        btnExportVideo.addEventListener('click', toggleVideoRecord);
+
+    </script>
+</body>
+</html>
